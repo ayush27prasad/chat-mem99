@@ -1,4 +1,5 @@
 import re
+import unicodedata
 from collections.abc import Sequence
 
 from app.llm.base import Message
@@ -6,7 +7,6 @@ from app.memory.models import Memory, MemoryCategory
 from app.memory.store import MemoryStore
 
 _MAX_TERMS = 12
-_WORD = re.compile(r"[^\W_]+")
 _ASKS_FOR_EVERYTHING = re.compile(r"\b(remember|know|recall)\b.*\babout me\b", re.IGNORECASE)
 _STOPWORDS = frozenset(
     """
@@ -18,14 +18,27 @@ _STOPWORDS = frozenset(
     that the their them then there these they thing things think this those through to too under
     until up ve very want was we were what when where which while who whom why will with would
     you your yours
+
+    aap aapka aapke aapki aapne ab aisa aise aur baare batao bataiye bhi hai hain hi ho hoon hum
+    ka kab kaha kahan kaisa kaise kaun ke ki ko kuch kya kyon kyu kyun liye mein mera mere meri
+    mujhe nahi nahin se tha thi tum woh ya yeh
+
+    अब आप आपका आपकी आपके आपने इस उस ऐसा ऐसे और कब कर करें कहा कहाँ कहां का कि की कुछ के कैसा
+    कैसे को कौन क्या क्यों गई गया चाहिए जो तुम तो था थी थे नहीं पर बताइए बताओ बारे भी मुझे
+    में मेरा मेरी मेरे मैं यह या ये रहा रही रहे लिए वह वो से हम हमारा ही हूं हूँ है हैं हो
     """.split()
 )
 
 
 def search_terms(text: str) -> list[str]:
-    words = (word for word in _WORD.findall(text.lower()) if len(word) > 1)
+    words = (word for word in _words(text.lower()) if len(word) > 1)
     terms = dict.fromkeys(word for word in words if word not in _STOPWORDS)
     return list(terms)[:_MAX_TERMS]
+
+
+def _words(text: str) -> list[str]:
+    letters = (char if unicodedata.category(char)[0] in "LNM" else " " for char in text)
+    return "".join(letters).split()
 
 
 class MemoryRetriever:

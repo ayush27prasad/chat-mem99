@@ -1,5 +1,5 @@
 [project]
-name = "mynaksh-memory-chat"
+name = "memory-chat"
 version = "0.1.0"
 description = "Chat service with per-session history and long-term user memory"
 readme = "README.md"

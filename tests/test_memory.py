@@ -100,6 +100,32 @@ def test_retrieval_matches_word_variants(chat: Chat, llm: FakeLLM) -> None:
 def test_search_terms_drop_filler_words() -> None:
     assert search_terms("What should I focus on for my career?") == ["focus", "career"]
     assert search_terms("Why do you say that?") == []
+    assert search_terms("मेरे करियर के लिए क्या सही रहेगा?") == ["करियर", "सही", "रहेगा"]
+    assert search_terms("Aisa kyun kaha?") == []
+
+
+def test_question_in_hindi_finds_a_memory_by_its_hindi_keywords(chat: Chat, llm: FakeLLM) -> None:
+    keywords = [*CAREER_GOAL.keywords, "करियर", "नौकरी", "naukri"]
+    llm.queue_extraction(CAREER_GOAL.model_copy(update={"keywords": keywords}))
+    chat("I'm planning to switch jobs next year.")
+
+    about_career = chat("मेरे करियर के लिए क्या सही रहेगा?", session="session-2")
+    about_today = chat("मुझे आज क्या करना चाहिए?", session="session-3")
+
+    assert about_career["context_used"] == ["career_goal"]
+    assert about_today["context_used"] == []
+
+
+def test_hindi_follow_up_keeps_the_memories_of_the_previous_question(
+    chat: Chat, llm: FakeLLM
+) -> None:
+    llm.queue_extraction(CAREER_GOAL)
+    chat("I'm planning to switch jobs next year.")
+    chat("What should I focus on for my career?")
+
+    body = chat("ऐसा क्यों कहा?")
+
+    assert body["context_used"] == ["career_goal"]
 
 
 def test_correction_updates_the_stored_memory(chat: Chat, llm: FakeLLM) -> None:

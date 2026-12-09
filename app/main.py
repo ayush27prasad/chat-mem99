@@ -18,7 +18,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app(settings: Settings | None = None, llm: LLMClient | None = None) -> FastAPI:
     settings = settings or Settings()
-    app = FastAPI(title="MyNaksh Memory Chat", lifespan=lifespan)
+    app = FastAPI(title="Memory Chat", lifespan=lifespan)
     app.state.settings = settings
     app.state.llm = llm or AnthropicLLM.from_settings(settings)
     app.include_router(router)

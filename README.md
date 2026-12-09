@@ -1,7 +1,7 @@
-# MyNaksh Memory Chat
+# Memory Chat
 
-A chat service for a personalised astrology assistant. It answers with an LLM, follows the
-conversation inside a session, and remembers useful facts about the user across sessions.
+A chat service that answers with an LLM, follows the conversation inside a session, and
+remembers useful facts about the user across sessions.
 
 Python 3.12, FastAPI, SQLite (FTS5), Claude Haiku 5.5.
 
@@ -282,7 +282,8 @@ One row per fact in `memories`:
 - `category`: `goal`, `preference`, `interest` or `personal_fact`
 - `content`: one self-contained sentence, with relative dates made absolute ("next year"
   becomes "2027")
-- `keywords`: search terms and synonyms chosen when the memory is written
+- `keywords`: search terms and synonyms chosen when the memory is written, in English and in
+  the language the user writes or wants to be answered in
 - `importance`: 1 to 5, assigned by the extractor
 - `expires_on`: the last day a time-bound fact is useful, or null
 
@@ -300,7 +301,8 @@ Rule and keyword based, with no embeddings.
 
 1. **Preferences always apply.** Every `preference` memory is included, because how the user
    wants to be answered is relevant to every reply.
-2. **Keyword match.** The message is reduced to its content words and matched against `key`,
+2. **Keyword match.** The message is split into words on Unicode letters and marks, so words
+   in Devanagari stay whole. It is reduced to its content words and matched against `key`,
    `category`, `content` and `keywords` with SQLite FTS5 (Porter stemming, BM25). "career"
    finds `career_goal`; "professions" finds it through the stored synonym "profession"; a
    cricket interest does not match a career question.
@@ -503,6 +505,8 @@ Environment variables, or a `.env` file in the project root.
 - retrieval matches word variants
 - a correction updates the stored memory and the extractor is shown the old value
 - an unchanged fact is not saved again
+- a question in Hindi finds a memory by its Hindi keywords, and a Hindi follow-up keeps the
+  memories of the previous question
 - the more important memory wins when matches exceed the limit
 - an expired memory is dropped, and one is kept through its expiry date
 
@@ -523,6 +527,7 @@ Environment variables, or a `.env` file in the project root.
   full log stays in `messages`.
 - The fallback reply is in English whatever the user's language preference.
 - Keyword retrieval misses a paraphrase that shares no word with the stored keywords.
-- The stopword list is English. Messages in other languages rely on the stored keywords.
+- Stopwords cover English, Hindi and romanised Hindi. Other languages rely on the stored
+  keywords alone.
 - No authentication. `user_id` is trusted, and knowing one is enough to read or delete its data.
 - Rate-limit counters are in memory, so they are per process and reset on restart.

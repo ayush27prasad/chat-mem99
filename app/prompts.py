@@ -57,8 +57,10 @@ subject, such as "Plans to switch jobs in 2027." Convert relative dates to absol
 today's date.
 - keywords: five to eight lowercase search terms that a later question on this subject is likely \
 to contain, covering the topic and its synonyms (for a job change: career, job, work, \
-profession, employment). If the user writes in another language, add the equivalent terms in \
-that language.
+profession, employment). If the user writes in another language, or asks or prefers to be \
+answered in one, add the same terms in that language as well, in its own script and in its \
+usual Latin spelling (for Hindi: करियर, नौकरी, naukri), so a question in either language finds \
+the fact.
 - importance: 1 to 5. Use 5 for what shapes most advice (birth details, major life goals, \
 standing preferences), 3 for ordinary context (current concerns, hobbies) and 1 for passing \
 details.

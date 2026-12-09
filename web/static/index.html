@@ -440,7 +440,7 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--brand); 
 <header class="bar">
   <div class="brand">
     <span class="name">Memory Chat</span>
-    <span class="tag">an assignment build for MyNaksh</span>
+    <span class="tag">a chatbot that remembers</span>
   </div>
   <div class="actions">
     <button type="button" class="pill" id="new-conversation"><span class="wide">New conversation</span><span class="narrow">New chat</span></button>
@@ -501,10 +501,10 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--brand); 
 
 <script>
 const KEYS = {
-  user: "mynaksh.userId",
-  session: "mynaksh.sessionId",
-  transcript: "mynaksh.transcript",
-  panel: "mynaksh.memoryOpen",
+  user: "memoryChat.userId",
+  session: "memoryChat.sessionId",
+  transcript: "memoryChat.transcript",
+  panel: "memoryChat.memoryOpen",
 };
 const MAX_STORED_MESSAGES = 60;
 const MAX_TOASTS = 4;
