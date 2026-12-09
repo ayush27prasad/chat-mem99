@@ -213,8 +213,9 @@ POST /chat
   5. save new and corrected memories and the summary, append the turn, respond
 ```
 
-The calls run concurrently, so writing memory and summarising add no latency. All of them
-finish before the response is returned, so the next request always sees what was just saved.
+The calls run concurrently, so a request takes as long as its slowest call, not their sum.
+All of them finish before the response is returned, so the next request always sees what was
+just saved.
 Any of them can fail without failing the request.
 
 ## Layout
@@ -299,16 +300,19 @@ themselves are.
 
 Rule and keyword based, with no embeddings.
 
-1. **Preferences always apply.** Every `preference` memory is included, because how the user
-   wants to be answered is relevant to every reply.
+1. **Preferences always apply.** The user's `preference` memories, up to the `MEMORY_TOP_K`
+   most important, are included with every message, because how the user wants to be answered
+   is relevant to every reply.
 2. **Keyword match.** The message is split into words on Unicode letters and marks, so words
    in Devanagari stay whole. It is reduced to its content words and matched against `key`,
    `category`, `content` and `keywords` with SQLite FTS5 (Porter stemming, BM25). "career"
    finds `career_goal`; "professions" finds it through the stored synonym "profession"; a
    cricket interest does not match a career question.
 3. **Bare follow-ups.** A message with no content words of its own reuses the terms of the
-   previous question, so "Why do you say that?" stays grounded in the same facts.
-4. **"What do you know about me?"** returns the most important memories.
+   most recent question that had some, so "Why do you say that?" and an "And then?" after it
+   stay grounded in the same facts.
+4. **Open recall questions.** "What do you know about me?", "What do you remember?" and
+   their Hindi forms return the most important memories.
 
 A memory that matches none of these stays out of the prompt. `context_used` reports exactly
 what went in.
@@ -320,7 +324,8 @@ to "career" without an embedding model.
 
 The extractor is shown the stored memories that relate to the message. When the user corrects
 one, it returns the fact under the same key and the row is overwritten, which is reported in
-`memories_updated`. A fact that comes back unchanged is not written again. The unique
+`memories_updated`. A fact that comes back with the same content and expiry is not written
+again. The unique
 `(user_id, key)` constraint is the backstop: a correction the extractor was not shown still
 replaces the old value if it lands on the same key.
 
@@ -339,7 +344,8 @@ retrieval. Lasting facts have no expiry.
 
 ### When the LLM is unavailable
 
-The SDK retries transient errors twice within `LLM_TIMEOUT_SECONDS`. After that:
+The SDK retries transient errors twice, and `LLM_TIMEOUT_SECONDS` applies to each attempt.
+After that:
 
 - If the reply fails, the request still returns `200` with `fallback: true` and a fixed reply
   that lists the retrieved facts. The turn is not added to history, so a retry starts clean.
@@ -378,8 +384,8 @@ The SDK retries transient errors twice within `LLM_TIMEOUT_SECONDS`. After that:
   [Generative Agents](https://arxiv.org/abs/2304.03442), which scores memories on relevance,
   importance and recency.
 - **Writing on the request path.** LangGraph describes the choice between hot-path and
-  background writing. Running extraction concurrently with the reply keeps the latency of
-  background writing and the consistency of hot-path writing.
+  background writing. Running extraction concurrently with the reply keeps the wait close to
+  that of background writing, with the consistency of hot-path writing.
 - **Keywords instead of vectors.** The brief allows it, it keeps the service to one SQLite
   file, and a user has tens of memories, not millions. A vector index can be added behind
   `MemoryStore.search` without changing its callers.
@@ -489,7 +495,7 @@ Environment variables, or a `.env` file in the project root.
 - older turns are replaced by a summary, which is extended as the conversation goes on
 - a summary is not shared across sessions
 - a failed summary does not fail the chat and is retried on the next message
-- a blank message is rejected
+- a blank message and one over the length limit are rejected
 - an LLM outage returns the fallback reply with the relevant memories
 - a missing API key returns the fallback reply
 - a fallback turn is not added to history
@@ -501,7 +507,9 @@ Environment variables, or a `.env` file in the project root.
 - irrelevant memories are kept out of the prompt
 - preferences apply to every question
 - a bare follow-up keeps the memories of the previous question
-- "what do you know about me" returns the saved memories
+- "what do you know about me", "what do you remember" and a Hindi form return the saved
+  memories
+- a second bare follow-up still keeps the memories
 - a message without durable facts saves nothing
 - memories are not shared between users
 - retrieval matches word variants
@@ -509,6 +517,12 @@ Environment variables, or a `.env` file in the project root.
 - an unchanged fact is not saved again
 - a question in Hindi finds a memory by its Hindi keywords, and a Hindi follow-up keeps the
   memories of the previous question
+- Hindi words that only share consonants do not match, and an index built with another
+  tokenizer is rebuilt
+- a much stronger keyword match beats importance
+- a correction replaces the search keywords, and a new expiry on an unchanged fact is saved
+- a key returned twice in one extraction is saved once
+- the extractor is given the previous turn and today's date
 - the more important memory wins when matches exceed the limit
 - an expired memory is dropped, and one is kept through its expiry date
 
@@ -531,5 +545,8 @@ Environment variables, or a `.env` file in the project root.
 - Keyword retrieval misses a paraphrase that shares no word with the stored keywords.
 - Stopwords cover English, Hindi and romanised Hindi. Other languages rely on the stored
   keywords alone.
+- Dates are the server's local date, so a user in another time zone can be a day off around
+  midnight.
+- Deleting a user while one of their chat requests is in flight can leave that turn behind.
 - No authentication. `user_id` is trusted, and knowing one is enough to read or delete its data.
 - Rate-limit counters are in memory, so they are per process and reset on restart.

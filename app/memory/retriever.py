@@ -7,7 +7,8 @@ from app.memory.models import Memory, MemoryCategory
 from app.memory.store import MemoryStore
 
 _MAX_TERMS = 12
-_ASKS_FOR_EVERYTHING = re.compile(r"\b(remember|know|recall)\b.*\babout me\b", re.IGNORECASE)
+_ABOUT_ME = re.compile(r"\babout me\b|\bmere baa?re mei?n\b|मेरे बारे में", re.IGNORECASE)
+_RECALL = re.compile(r"\b(remember|recall|yaad)\b|याद", re.IGNORECASE)
 _STOPWORDS = frozenset(
     """
     a about above after again all also am an and any are aren as at be because been before being
@@ -21,11 +22,12 @@ _STOPWORDS = frozenset(
 
     aap aapka aapke aapki aapne ab aisa aise aur baare batao bataiye bhi hai hain hi ho hoon hum
     ka kab kaha kahan kaisa kaise kaun ke ki ko kuch kya kyon kyu kyun liye mein mera mere meri
-    mujhe nahi nahin se tha thi tum woh ya yeh
+    mujhe nahi nahin se tha thi tum woh ya yaad yeh
 
     अब आप आपका आपकी आपके आपने इस उस ऐसा ऐसे और कब कर करें कहा कहाँ कहां का कि की कुछ के कैसा
     कैसे को कौन क्या क्यों गई गया चाहिए जो तुम तो था थी थे नहीं पर बताइए बताओ बारे भी मुझे
-    में मेरा मेरी मेरे मैं यह या ये रहा रही रहे लिए वह वो से हम हमारा ही हूं हूँ है हैं हो
+    में मेरा मेरी मेरे मैं यह या याद ये रहा रही रहे लिए वह वो से हम हमारा ही हूं हूँ है हैं हो
+    आपको
     """.split()
 )
 
@@ -54,9 +56,10 @@ class MemoryRetriever:
         preferences = await self._store.by_category(
             user_id, MemoryCategory.PREFERENCE, limit=self._top_k
         )
-        asks_for_everything = bool(_ASKS_FOR_EVERYTHING.search(message))
-
         terms = search_terms(message)
+        asks_for_everything = bool(_ABOUT_ME.search(message)) or (
+            not terms and bool(_RECALL.search(message))
+        )
         if not terms and not asks_for_everything:
             terms = _previous_question_terms(history)
 
@@ -69,5 +72,7 @@ class MemoryRetriever:
 
 
 def _previous_question_terms(history: Sequence[Message]) -> list[str]:
-    previous = next((turn for turn in reversed(history) if turn.role == "user"), None)
-    return search_terms(previous.content) if previous else []
+    for turn in reversed(history):
+        if turn.role == "user" and (terms := search_terms(turn.content)):
+            return terms
+    return []

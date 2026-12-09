@@ -27,9 +27,9 @@ class MemoryStore:
         self, user_id: str, session_id: str, candidates: Sequence[MemoryCandidate]
     ) -> SaveOutcome:
         outcome = SaveOutcome(created=[], updated=[])
-        for candidate in candidates:
-            stored = await self._content_of(user_id, candidate.key)
-            if stored == candidate.content:
+        for candidate in {candidate.key: candidate for candidate in candidates}.values():
+            stored = await self._stored_fact(user_id, candidate.key)
+            if stored == (candidate.content, _iso(candidate.expires_on)):
                 continue
             await self._upsert(user_id, session_id, candidate)
             (outcome.created if stored is None else outcome.updated).append(candidate.key)
@@ -84,15 +84,15 @@ class MemoryStore:
         )
         return _to_memories(await cursor.fetchall())
 
-    async def _content_of(self, user_id: str, key: str) -> str | None:
+    async def _stored_fact(self, user_id: str, key: str) -> tuple[str, str | None] | None:
         cursor = await self._db.execute(
-            "SELECT content FROM memories WHERE user_id = ? AND key = ?", (user_id, key)
+            "SELECT content, expires_on FROM memories WHERE user_id = ? AND key = ?",
+            (user_id, key),
         )
         row = await cursor.fetchone()
-        return row["content"] if row else None
+        return (row["content"], row["expires_on"]) if row else None
 
     async def _upsert(self, user_id: str, session_id: str, candidate: MemoryCandidate) -> None:
-        expires_on = candidate.expires_on.isoformat() if candidate.expires_on else None
         await self._db.execute(
             """
             INSERT INTO memories
@@ -115,10 +115,14 @@ class MemoryStore:
                 candidate.content,
                 " ".join(candidate.keywords),
                 candidate.importance,
-                expires_on,
+                _iso(candidate.expires_on),
                 session_id,
             ),
         )
+
+
+def _iso(day: date | None) -> str | None:
+    return day.isoformat() if day else None
 
 
 def _to_memories(rows: Iterable[aiosqlite.Row]) -> list[Memory]:

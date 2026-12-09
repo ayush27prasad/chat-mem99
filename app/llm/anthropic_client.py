@@ -21,7 +21,7 @@ class AnthropicLLM:
     def from_settings(cls, settings: Settings) -> "AnthropicLLM":
         api_key = settings.anthropic_api_key
         client = AsyncAnthropic(
-            api_key=api_key.get_secret_value() if api_key else None,
+            api_key=(api_key.get_secret_value().strip() if api_key else "") or None,
             timeout=settings.llm_timeout_seconds,
         )
         return cls(
@@ -32,6 +32,7 @@ class AnthropicLLM:
         )
 
     async def generate(self, *, system: str, messages: Sequence[Message]) -> str:
+        self._require_api_key()
         with _provider_errors():
             response = await self._client.messages.create(
                 model=self._model,
@@ -49,6 +50,7 @@ class AnthropicLLM:
     async def generate_structured[T: BaseModel](
         self, *, system: str, messages: Sequence[Message], schema: type[T]
     ) -> T:
+        self._require_api_key()
         with _provider_errors():
             response = await self._client.messages.parse(
                 model=self._model,
@@ -62,6 +64,10 @@ class AnthropicLLM:
         if response.parsed_output is None:
             raise LLMError("model returned no structured output")
         return response.parsed_output
+
+    def _require_api_key(self) -> None:
+        if not self._client.api_key:
+            raise LLMError("ANTHROPIC_API_KEY is not set")
 
 
 def _to_params(messages: Sequence[Message]) -> list[MessageParam]:
@@ -78,12 +84,13 @@ def _provider_errors() -> Iterator[None]:
     try:
         yield
     except anthropic.APIConnectionError as exc:
-        raise LLMError("could not reach the Anthropic API") from exc
+        cause = type(exc.__cause__ or exc).__name__
+        raise LLMError(f"could not reach the Anthropic API ({cause})") from exc
     except anthropic.RateLimitError as exc:
         raise LLMError("rate limited by the Anthropic API") from exc
     except anthropic.APIStatusError as exc:
         raise LLMError(f"Anthropic API returned HTTP {exc.status_code}") from exc
     except ValidationError as exc:
         raise LLMError("model output did not match the expected schema") from exc
-    except (anthropic.AnthropicError, TypeError) as exc:
-        raise LLMError(f"request to the Anthropic API could not be made: {exc}") from exc
+    except anthropic.AnthropicError as exc:
+        raise LLMError(f"Anthropic SDK error: {exc}") from exc

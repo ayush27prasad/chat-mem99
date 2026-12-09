@@ -4,7 +4,9 @@ from pathlib import Path
 
 import aiosqlite
 
-SCHEMA = """
+FTS_TOKENIZER = "porter unicode61 remove_diacritics 2 categories 'L* N* Co Mn Mc'"
+
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -43,7 +45,7 @@ CREATE TABLE IF NOT EXISTS memories (
 CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
     key, category, content, keywords,
     content='memories', content_rowid='id',
-    tokenize='porter unicode61 remove_diacritics 2'
+    tokenize="{FTS_TOKENIZER}"
 );
 
 CREATE TRIGGER IF NOT EXISTS memories_after_insert AFTER INSERT ON memories BEGIN
@@ -75,5 +77,17 @@ async def connect(path: Path) -> AsyncIterator[aiosqlite.Connection]:
 async def init_db(path: Path) -> None:
     async with connect(path) as db:
         await db.execute("PRAGMA journal_mode = WAL")
+        rebuild = await _drop_index_built_with_another_tokenizer(db)
         await db.executescript(SCHEMA)
+        if rebuild:
+            await db.execute("INSERT INTO memories_fts (memories_fts) VALUES ('rebuild')")
         await db.commit()
+
+
+async def _drop_index_built_with_another_tokenizer(db: aiosqlite.Connection) -> bool:
+    cursor = await db.execute("SELECT sql FROM sqlite_master WHERE name = 'memories_fts'")
+    row = await cursor.fetchone()
+    if row is None or FTS_TOKENIZER in row["sql"]:
+        return False
+    await db.execute("DROP TABLE memories_fts")
+    return True

@@ -61,10 +61,14 @@ def test_a_short_conversation_is_sent_in_full_without_a_summary(chat: Chat, llm:
 def test_older_turns_are_replaced_by_a_summary(chat: Chat, llm: FakeLLM) -> None:
     llm.summary = "The user asked questions 1 and 2."
     ask(chat, 1, 5)
+    sent_while_summarising = questions_sent(llm)
 
     chat("question 6")
 
+    assert sent_while_summarising == [1, 2, 3, 4, 5]
     assert questions_sent(llm) == [3, 4, 5, 6]
+    assert llm.last_call.messages[0] == Message("user", "question 3")
+    assert len(llm.last_call.messages) == 7
     assert (
         "<conversation_summary>\nThe user asked questions 1 and 2.\n</conversation_summary>"
         in llm.last_call.system
@@ -124,6 +128,14 @@ def test_summary_failure_does_not_fail_the_chat_and_is_retried(chat: Chat, llm: 
 def test_blank_message_is_rejected(client: TestClient) -> None:
     response = client.post(
         "/chat", json={"user_id": "user-1", "session_id": "session-1", "message": "   "}
+    )
+
+    assert response.status_code == 422
+
+
+def test_message_over_the_length_limit_is_rejected(client: TestClient) -> None:
+    response = client.post(
+        "/chat", json={"user_id": "user-1", "session_id": "session-1", "message": "a" * 4001}
     )
 
     assert response.status_code == 422
