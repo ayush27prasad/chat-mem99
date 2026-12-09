@@ -52,6 +52,24 @@ def test_expired_memories_are_not_listed(web_client: TestClient, llm: FakeLLM) -
     assert web_client.get("/users/user-1/memories").json()["memories"] == []
 
 
+def test_session_summary_appears_once_older_turns_are_folded_in(
+    web_client: TestClient, llm: FakeLLM
+) -> None:
+    llm.summary = "The user asked questions 1 and 2."
+    url = "/users/user-1/sessions/session-1/summary"
+    for number in range(1, 5):
+        send(web_client, f"question {number}")
+    before = web_client.get(url).json()
+
+    send(web_client, "question 5")
+    after = web_client.get(url).json()
+
+    assert before == {"summary": None, "updated_at": None}
+    assert after["summary"] == "The user asked questions 1 and 2."
+    assert after["updated_at"] is not None
+    assert web_client.get("/users/user-1/sessions/session-2/summary").json()["summary"] is None
+
+
 def test_delete_removes_memories_and_history(web_client: TestClient, llm: FakeLLM) -> None:
     llm.queue_extraction(CAREER_GOAL)
     send(web_client, "I'm planning to switch jobs next year.")

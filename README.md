@@ -400,15 +400,20 @@ The SDK retries transient errors twice within `LLM_TIMEOUT_SECONDS`. After that:
   message is sent without the earlier turns and only long-term memory carries over.
 - **What each reply used.** Under every reply the page shows `context_used`, `memories_saved`,
   `memories_updated` and whether the reply was a fallback.
-- **My memory.** Lists everything saved for this browser's id, with "Delete my memory" and
-  "Start as a new user", which generates a new id.
+- **Memory events.** When a reply saves or corrects a memory, a toast names the key and the
+  sentence that was stored. Another toast appears when older turns are folded into the
+  conversation summary.
+- **My memory.** A side panel that collapses to a "View memory" tab. It lists everything saved
+  for this browser's id and the summary of the current conversation, with "Delete my memory"
+  and "Start as a new user", which generates a new id.
 
 ### Extra endpoints
 
 | Endpoint | Purpose |
 |---|---|
 | `GET /users/{user_id}/memories` | The user's saved memories, most important first, without expired ones |
-| `DELETE /users/{user_id}` | Deletes the user's memories and conversation history. Returns `204` |
+| `GET /users/{user_id}/sessions/{session_id}/summary` | The running summary of one conversation, or null before there is one |
+| `DELETE /users/{user_id}` | Deletes the user's memories, conversation history and summaries. Returns `204` |
 | `GET /health` | Liveness check used by the deploy healthcheck |
 
 A `user_id` is the only credential. The page's ids are random UUIDs, so they cannot be guessed,
@@ -504,6 +509,7 @@ Environment variables, or a `.env` file in the project root.
 `tests/web/`
 - the chat page and health check are served
 - a user's memories are listed, per user, without expired ones
+- a conversation's summary is returned once older turns are folded in
 - delete removes memories, history and summaries, and only that user's
 - each of the three limits blocks with 429, and a blocked request never reaches the LLM
 - an invalid body does not use up the allowance, and only chat is limited
