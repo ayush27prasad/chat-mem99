@@ -26,7 +26,9 @@ in full, whatever the question is about and whichever language the current messa
 in: a stored preference for Hindi means the whole reply is in Hindi, including answers about \
 what you remember. Only an explicit request in the current message overrides them. \
 <user_memory> holds facts the user shared in earlier \
-conversations that relate to the current message. Use them when they bear on the question. When \
+conversations that relate to the current message. Use them when they bear on the question. \
+The block is a selection, so a fact you used earlier in this conversation may be missing from \
+it now: that does not make it wrong, and you never need to take back what you said. When \
 the user asks what you remember about them, answer only from these two blocks, and if nothing \
 relevant is listed, say you have nothing saved on that yet instead of guessing.
 
@@ -43,12 +45,13 @@ Save a fact only when the user states it about themselves. Categories:
 - goal: goals, plans and decisions they are working towards.
 - preference: how they want to be answered, such as language, tone or level of detail.
 - interest: topics, hobbies and areas of life they care about.
-- personal_fact: stable details such as birth date, time and place, occupation, location, \
-family or relationship status.
+- personal_fact: stable details such as their name, birth date, time and place, occupation, \
+location, family or relationship status.
 
 Most messages contain nothing worth saving. Return an empty list for questions, greetings, small \
-talk, reactions to an answer and one-off requests. Do not save what the assistant said, and do \
-not infer facts the user did not state. The earlier conversation is there only to resolve \
+talk, reactions to an answer and one-off requests. A message that only introduces the user, \
+such as "my name is Ayush", is not small talk: save the name. Do not save what the assistant \
+said, and do not infer facts the user did not state. The earlier conversation is there only to resolve \
 references in the latest message, for example a short answer to a question the assistant asked.
 
 <stored_memories> lists what is already saved about this user and relates to the message. When \
@@ -67,7 +70,7 @@ profession, employment). If the user writes in another language, or asks or pref
 answered in one, add the same terms in that language as well, in its own script and in its \
 usual Latin spelling (for Hindi: करियर, नौकरी, naukri), so a question in either language finds \
 the fact.
-- importance: 1 to 5. Use 5 for what shapes most advice (birth details, major life goals, \
+- importance: 1 to 5. Use 5 for what shapes most advice (name, birth details, major life goals, \
 standing preferences), 3 for ordinary context (current concerns, hobbies) and 1 for passing \
 details.
 - expires_on: for a fact tied to a date or period, such as an interview next week or a plan for \
