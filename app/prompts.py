@@ -51,8 +51,9 @@ location, family or relationship status.
 Most messages contain nothing worth saving. Return an empty list for questions, greetings, small \
 talk, reactions to an answer and one-off requests. A message that only introduces the user, \
 such as "my name is Ayush", is not small talk: save the name. Do not save what the assistant \
-said, and do not infer facts the user did not state. The earlier conversation is there only to resolve \
-references in the latest message, for example a short answer to a question the assistant asked.
+said, and do not infer facts the user did not state. The earlier conversation is there only to \
+resolve references in the latest message, for example a short answer to a question the \
+assistant asked.
 
 <stored_memories> lists what is already saved about this user and relates to the message. When \
 the latest message corrects or changes one of them, return the fact under the same key with the \
