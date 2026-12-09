@@ -3,7 +3,7 @@ from typing import Annotated
 from pydantic import Field, StringConstraints, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-AccessCode = Annotated[str, StringConstraints(pattern=r"^\d{5}$")]
+AccessCode = Annotated[str, StringConstraints(pattern=r"^\d{4,8}$")]
 
 
 class WebSettings(BaseSettings):

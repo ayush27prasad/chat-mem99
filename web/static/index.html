@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Memory Chat</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -33,6 +33,7 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
+body { height: 100dvh; }
 body {
   margin: 0;
   display: flex;
@@ -227,7 +228,7 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--brand); 
 @keyframes drop { from { opacity: 0; transform: translateY(-10px) scale(0.98); } to { opacity: 1; transform: none; } }
 @keyframes lift { to { opacity: 0; transform: translateY(-8px); } }
 
-.dock { padding: 6px clamp(16px, 4vw, 40px) 10px; display: flex; flex-direction: column; gap: 10px; }
+.dock { padding: 6px clamp(16px, 4vw, 40px) max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }
 .dock > * { width: 100%; max-width: 720px; margin: 0 auto; }
 .starters { display: flex; flex-wrap: wrap; gap: 8px; }
 .starters[hidden] { display: none; }
@@ -438,7 +439,7 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--brand); 
   border-radius: 16px;
   background: #fff;
   font: 500 1.5rem/1 var(--body);
-  letter-spacing: 0.5em;
+  letter-spacing: 0.4em;
   text-align: center;
   color: var(--heading);
 }
@@ -446,13 +447,39 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--brand); 
 .gate-card .pill { justify-content: center; height: 46px; }
 .gate-card .gate-error { min-height: 1.3em; font-size: 0.86rem; color: var(--danger); }
 
+@media (max-width: 959px) {
+  .toasts { top: 68px; }
+  .toast { padding: 10px 14px; border-radius: 16px; }
+  .toast .body { font-size: 0.86rem; }
+}
+@media (max-width: 720px) {
+  .brand .tag { display: none; }
+  .memory { width: 100%; border-left: 0; box-shadow: none; }
+  .thread { padding-top: 20px; gap: 16px; }
+  .bubble { max-width: 92%; }
+  .welcome p { font-size: 1rem; }
+}
 @media (max-width: 520px) {
-  .brand .tag, .wide { display: none; }
+  .wide { display: none; }
   .narrow { display: inline; }
-  .brand .name { font-size: 1.3rem; }
-  .pill { height: 36px; padding: 0 14px; }
+  .bar { gap: 8px; padding: 10px 14px; }
+  .brand { flex-shrink: 1; }
+  .brand .name { font-size: 1.25rem; overflow: hidden; text-overflow: ellipsis; }
+  .actions { gap: 6px; }
+  .pill { height: 36px; padding: 0 13px; font-size: 0.82rem; }
+  .thread { padding-left: 14px; padding-right: 14px; }
+  .dock { padding-left: 14px; padding-right: 14px; }
+  .composer { padding-left: 16px; }
   .send span { display: none; }
   .send { width: 46px; padding: 0; justify-content: center; }
+  .starters button { font-size: 0.84rem; }
+  .gate-card { padding: 24px 20px; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .welcome { padding-top: 0; gap: 10px; }
+  .welcome h1 { font-size: 1.5rem; }
+  .starters { display: none; }
+  .ids { display: none; }
 }
 @media (min-width: 960px) {
   .layout {
@@ -498,9 +525,9 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--brand); 
 <div id="gate" class="gate" hidden>
   <form id="gate-form" class="gate-card">
     <h2>Enter access code</h2>
-    <p>This demo is open by invitation. Enter the 5-digit code you were given.</p>
+    <p>This demo is open by invitation. Enter the code you were given.</p>
     <label class="sr-only" for="gate-code">Access code</label>
-    <input id="gate-code" type="text" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="off" required>
+    <input id="gate-code" type="text" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8" autocomplete="off" required>
     <p id="gate-error" class="gate-error" role="alert"></p>
     <button type="submit" class="pill solid">Continue</button>
   </form>

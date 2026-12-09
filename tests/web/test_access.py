@@ -52,6 +52,13 @@ def test_repeated_wrong_codes_are_blocked_for_a_while(make_web_client: WebClient
     assert other_address.status_code == 204
 
 
+def test_a_four_digit_code_is_accepted(make_web_client: WebClientFactory) -> None:
+    client = make_web_client(access_code="2468")
+
+    assert client.get("/access", headers={"x-access-code": "2468"}).status_code == 204
+    assert client.get("/access", headers={"x-access-code": "24680"}).status_code == 401
+
+
 def test_a_missing_code_does_not_count_as_a_wrong_one(make_web_client: WebClientFactory) -> None:
     client = make_web_client(access_code="12345", access_attempts_per_minute=1)
     client.get("/access")

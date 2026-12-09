@@ -409,7 +409,7 @@ After that:
   message is sent without the earlier turns and only long-term memory carries over.
 - **What each reply used.** Under every reply the page shows `context_used`, `memories_saved`,
   `memories_updated` and whether the reply was a fallback.
-- **Access code.** When `ACCESS_CODE` is set to five digits, the page asks for it once and
+- **Access code.** When `ACCESS_CODE` is set (four to eight digits), the page asks for it once and
   keeps it in local storage. Every endpoint except the page itself and `/health` then needs it
   in the `X-Access-Code` header, and an address that sends too many wrong codes is blocked for
   a minute. It keeps a shared demo to invited people and is not authentication.
@@ -489,7 +489,7 @@ Environment variables, or a `.env` file in the project root.
 | `IP_REQUESTS_PER_MINUTE` | `60` | Chat requests per client IP |
 | `USER_REQUESTS_PER_MINUTE` | `12` | Chat requests per `user_id` |
 | `DAILY_REQUEST_CAP` | `2000` | Chat requests per day for the whole service |
-| `ACCESS_CODE` | none | Five-digit code required by the page and API; unset leaves them open |
+| `ACCESS_CODE` | none | Numeric code required by the page and API; unset leaves them open |
 | `ACCESS_ATTEMPTS_PER_MINUTE` | `10` | Wrong access codes allowed per client IP |
 
 ## Tests
