@@ -49,7 +49,7 @@ class MemoryRetriever:
 
         relevant = await self._store.search(user_id, terms, limit=self._top_k)
         if not relevant and asks_for_everything:
-            relevant = await self._store.recent(user_id, limit=self._top_k)
+            relevant = await self._store.most_important(user_id, limit=self._top_k)
 
         unique = {memory.id: memory for memory in (*preferences, *relevant)}
         return list(unique.values())

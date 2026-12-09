@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS memories (
     category TEXT NOT NULL,
     content TEXT NOT NULL,
     keywords TEXT NOT NULL,
+    importance INTEGER NOT NULL,
+    expires_on TEXT,
     source_session_id TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,

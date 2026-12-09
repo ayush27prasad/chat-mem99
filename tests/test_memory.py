@@ -1,6 +1,18 @@
+from datetime import date, timedelta
+
+import pytest
+
 from app.memory.models import MemoryCandidate, MemoryCategory
 from app.memory.retriever import search_terms
-from tests.conftest import CAREER_GOAL, CRICKET_INTEREST, LANGUAGE_PREFERENCE, Chat
+from tests.conftest import (
+    CAREER_GOAL,
+    CRICKET_INTEREST,
+    INTERVIEW,
+    LANGUAGE_PREFERENCE,
+    Chat,
+    ClientFactory,
+    send,
+)
 from tests.fakes import FakeLLM
 
 
@@ -54,7 +66,7 @@ def test_question_about_everything_returns_saved_memories(chat: Chat, llm: FakeL
 
     body = chat("What do you know about me?", session="session-2")
 
-    assert sorted(body["context_used"]) == ["career_goal", "cricket_interest"]
+    assert body["context_used"] == ["career_goal", "cricket_interest"]
 
 
 def test_message_without_durable_facts_saves_nothing(chat: Chat, llm: FakeLLM) -> None:
@@ -76,26 +88,6 @@ def test_memories_are_not_shared_between_users(chat: Chat, llm: FakeLLM) -> None
     assert body["context_used"] == []
 
 
-def test_restated_fact_replaces_the_stored_one(chat: Chat, llm: FakeLLM) -> None:
-    llm.queue_extraction(CAREER_GOAL)
-    chat("I'm planning to switch jobs next year.")
-    llm.queue_extraction(
-        MemoryCandidate(
-            key="career_goal",
-            category=MemoryCategory.GOAL,
-            content="Plans to start a business in 2028.",
-            keywords=["career", "business", "startup", "work"],
-        )
-    )
-    chat("Actually I want to start my own business in 2028 instead.")
-
-    body = chat("What do you remember about my career plans?", session="session-2")
-
-    assert body["context_used"] == ["career_goal"]
-    assert "Plans to start a business in 2028." in llm.last_call.system
-    assert "switch jobs" not in llm.last_call.system
-
-
 def test_retrieval_matches_word_variants(chat: Chat, llm: FakeLLM) -> None:
     llm.queue_extraction(CAREER_GOAL)
     chat("I'm planning to switch jobs next year.")
@@ -108,3 +100,85 @@ def test_retrieval_matches_word_variants(chat: Chat, llm: FakeLLM) -> None:
 def test_search_terms_drop_filler_words() -> None:
     assert search_terms("What should I focus on for my career?") == ["focus", "career"]
     assert search_terms("Why do you say that?") == []
+
+
+def test_correction_updates_the_stored_memory(chat: Chat, llm: FakeLLM) -> None:
+    llm.queue_extraction(CAREER_GOAL)
+    chat("I'm planning to switch jobs next year.")
+    llm.queue_extraction(
+        CAREER_GOAL.model_copy(update={"content": "Plans to start a business in 2028."})
+    )
+
+    corrected = chat("Actually, forget the job switch. I plan to start a business in 2028.")
+    recalled = chat("What do you remember about my career plans?", session="session-2")
+
+    assert "career_goal: Plans to switch jobs in 2027." in llm.extraction_prompts[1]
+    assert corrected["memories_saved"] == []
+    assert corrected["memories_updated"] == ["career_goal"]
+    assert recalled["context_used"] == ["career_goal"]
+    assert "Plans to start a business in 2028." in llm.last_call.system
+    assert "switch jobs" not in llm.last_call.system
+
+
+def test_unchanged_fact_is_not_saved_again(chat: Chat, llm: FakeLLM) -> None:
+    llm.queue_extraction(CAREER_GOAL)
+    chat("I'm planning to switch jobs next year.")
+    llm.queue_extraction(CAREER_GOAL)
+
+    body = chat("As I said, I'm switching jobs next year.")
+
+    assert body["memories_saved"] == []
+    assert body["memories_updated"] == []
+
+
+@pytest.mark.parametrize(
+    ("goal_importance", "plan_importance", "expected"),
+    [(5, 1, "career_goal"), (1, 5, "career_plan")],
+)
+def test_more_important_memory_wins_when_matches_exceed_the_limit(
+    make_client: ClientFactory,
+    llm: FakeLLM,
+    goal_importance: int,
+    plan_importance: int,
+    expected: str,
+) -> None:
+    client = make_client(memory_top_k=1)
+    llm.queue_extraction(
+        _career_memory("career_goal", goal_importance),
+        _career_memory("career_plan", plan_importance),
+    )
+    send(client, "I want to grow at work.")
+
+    body = send(client, "Any career advice?")
+
+    assert body["context_used"] == [expected]
+
+
+def test_expired_memory_is_dropped(chat: Chat, llm: FakeLLM) -> None:
+    yesterday = date.today() - timedelta(days=1)
+    llm.queue_extraction(INTERVIEW.model_copy(update={"expires_on": yesterday}))
+    chat("I had a job interview yesterday.")
+
+    body = chat("Any advice for my interview?", session="session-2")
+
+    assert body["context_used"] == []
+
+
+def test_memory_is_kept_through_its_expiry_date(chat: Chat, llm: FakeLLM) -> None:
+    llm.queue_extraction(INTERVIEW.model_copy(update={"expires_on": date.today()}))
+    chat("I have a job interview today.")
+
+    body = chat("Any advice for my interview?", session="session-2")
+
+    assert body["context_used"] == ["upcoming_interview"]
+
+
+def _career_memory(key: str, importance: int) -> MemoryCandidate:
+    return MemoryCandidate(
+        key=key,
+        category=MemoryCategory.GOAL,
+        content="Wants to grow at work.",
+        keywords=["career", "work"],
+        importance=importance,
+        expires_on=None,
+    )

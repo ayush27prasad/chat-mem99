@@ -17,8 +17,10 @@ class GenerateCall:
 class FakeLLM:
     def __init__(self) -> None:
         self.reply = "fake reply"
-        self.error: LLMError | None = None
+        self.generate_error: LLMError | None = None
+        self.extraction_error: LLMError | None = None
         self.generate_calls: list[GenerateCall] = []
+        self.extraction_prompts: list[str] = []
         self._extractions: deque[list[MemoryCandidate]] = deque()
 
     def queue_extraction(self, *candidates: MemoryCandidate) -> None:
@@ -29,15 +31,16 @@ class FakeLLM:
         return self.generate_calls[-1]
 
     async def generate(self, *, system: str, messages: Sequence[Message]) -> str:
-        if self.error:
-            raise self.error
+        if self.generate_error:
+            raise self.generate_error
         self.generate_calls.append(GenerateCall(system, list(messages)))
         return self.reply
 
     async def generate_structured[T: BaseModel](
         self, *, system: str, messages: Sequence[Message], schema: type[T]
     ) -> T:
-        if self.error:
-            raise self.error
+        if self.extraction_error:
+            raise self.extraction_error
+        self.extraction_prompts.append(messages[-1].content)
         memories = self._extractions.popleft() if self._extractions else []
         return schema.model_validate({"memories": memories})

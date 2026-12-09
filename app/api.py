@@ -41,4 +41,6 @@ async def chat(
         response=result.response,
         context_used=result.context_used,
         memories_saved=result.memories_saved,
+        memories_updated=result.memories_updated,
+        fallback=result.fallback,
     )

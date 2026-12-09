@@ -20,3 +20,5 @@ class ChatResponse(BaseModel):
     response: str
     context_used: list[str]
     memories_saved: list[str]
+    memories_updated: list[str]
+    fallback: bool

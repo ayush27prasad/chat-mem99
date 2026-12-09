@@ -24,6 +24,8 @@ The tests use a fake LLM, so they need no API key and make no network calls.
 Without uv: `python -m venv .venv && source .venv/bin/activate && pip install -e . --group dev`
 (pip 25.1+), then drop the `uv run` prefix.
 
+The schema is created on startup. Delete `chat.db` to start from an empty store.
+
 ## API
 
 ### `POST /chat`
@@ -43,9 +45,11 @@ Response
 | `user_id`, `session_id` | string | Echoed from the request |
 | `response` | string | The assistant's reply |
 | `context_used` | string[] | Keys of the memories that were put in the prompt for this reply |
-| `memories_saved` | string[] | Keys of the memories extracted from this message |
+| `memories_saved` | string[] | Keys of new memories extracted from this message |
+| `memories_updated` | string[] | Keys of existing memories this message corrected |
+| `fallback` | boolean | `true` when the LLM was unavailable and `response` is the fallback reply |
 
-Errors: `422` for an invalid body, `503` when the LLM call fails.
+An invalid body returns `422`.
 
 ## Sample requests and responses
 
@@ -66,18 +70,13 @@ curl -s localhost:8000/chat -H 'content-type: application/json' -d '{
 {
   "user_id": "user-123",
   "session_id": "session-456",
-  "response": "Job switching is a big decision, and it's good that you're planning ahead. Aapne Hindi mein jawab maangi hai, toh main aage Hindi mein hi baat karunga. …",
+  "response": "नौकरी बदलने का फैसला सोच-समझकर लेना अच्छा है, और अगले साल के लिए योजना बनाना समझदारी है। …",
   "context_used": [],
-  "memories_saved": ["career_goal", "language_preference"]
+  "memories_saved": ["career_goal", "language_preference"],
+  "memories_updated": [],
+  "fallback": false
 }
 ```
-
-Stored rows:
-
-| key | category | content | keywords |
-|---|---|---|---|
-| `career_goal` | goal | The user plans to switch jobs in 2027. | career job switch jobs work profession employment naukri |
-| `language_preference` | preference | The user prefers to receive advice in Hindi. | language hindi advice respond bhasha hindi mein answer language |
 
 **2. A related question in the same session.** The career goal is retrieved, the language
 preference is applied, and the reply is in Hindi.
@@ -94,9 +93,11 @@ curl -s localhost:8000/chat -H 'content-type: application/json' -d '{
 {
   "user_id": "user-123",
   "session_id": "session-456",
-  "response": "… सामान्य रूप से, जब कोई 2027 में नौकरी बदलने की सोच रहा हो, तो … अभी से नए कौशल सीखना, अपने काम का रिकॉर्ड और उपलब्धियाँ संभालकर रखना, और बाज़ार में अपने क्षेत्र की मांग देखते रहना। …",
+  "response": "आपके करियर के लिए अभी सबसे ज़रूरी है कि आप अगले साल के बदलाव से पहले अपनी मौजूदा ताकत और कौशल को साफ़ तौर पर पहचानें। …",
   "context_used": ["language_preference", "career_goal"],
-  "memories_saved": []
+  "memories_saved": [],
+  "memories_updated": [],
+  "fallback": false
 }
 ```
 
@@ -114,9 +115,11 @@ curl -s localhost:8000/chat -H 'content-type: application/json' -d '{
 {
   "user_id": "user-123",
   "session_id": "session-456",
-  "response": "… जो दो बातें मैंने बताई, वे जयोतिष में सामान्य रूप से करियर के सवालों में देखी जाती हैं: आज की नौकरी में आगे बढ़ने की गुंजाइश, और नई भूमिका आपके स्वभाव और लक्ष्यों से कितनी मेल खाती है। …",
+  "response": "मैंने ऐसा इसलिए कहा क्योंकि ज्योतिष में दशम भाव को आमतौर पर करियर, पेशे और सार्वजनिक पहचान से जोड़ा जाता है … इसी वजह से मैंने तैयारी पर ज़ोर दिया। …",
   "context_used": ["language_preference", "career_goal"],
-  "memories_saved": []
+  "memories_saved": [],
+  "memories_updated": [],
+  "fallback": false
 }
 ```
 
@@ -134,9 +137,56 @@ curl -s localhost:8000/chat -H 'content-type: application/json' -d '{
 {
   "user_id": "user-123",
   "session_id": "session-789",
-  "response": "आपने पहले बताया था कि आप 2027 में नौकरी बदलने की योजना बना रहे हैं। इसके अलावा मेरे पास आपके करियर के बारे में और कोई जानकारी सेव नहीं है। …",
+  "response": "आपने पहले बताया था कि आप 2027 में नौकरी बदलने की योजना बना रहे हैं। इसके अलावा मेरे पास आपके करियर के बारे में और कुछ सेव नहीं है। …",
   "context_used": ["language_preference", "career_goal"],
-  "memories_saved": []
+  "memories_saved": [],
+  "memories_updated": [],
+  "fallback": false
+}
+```
+
+**5. A correction.** The stored goal is updated in place instead of a second one being added.
+
+```bash
+curl -s localhost:8000/chat -H 'content-type: application/json' -d '{
+  "user_id": "user-123",
+  "session_id": "session-789",
+  "message": "Actually, I have decided to make the switch by March 2027."
+}'
+```
+
+```json
+{
+  "user_id": "user-123",
+  "session_id": "session-789",
+  "response": "बहुत अच्छा निर्णय है, और यह साफ़ समय-सीमा होना अच्छी बात है। …",
+  "context_used": ["language_preference", "career_goal"],
+  "memories_saved": [],
+  "memories_updated": ["career_goal"],
+  "fallback": false
+}
+```
+
+The `memories` table after these five requests:
+
+| key | category | importance | expires_on | content | keywords |
+|---|---|---|---|---|---|
+| `career_goal` | goal | 5 | 2027-03-31 | Has decided to switch jobs by March 2027. | career job work profession employment job switch career change |
+| `language_preference` | preference | 5 | | Prefers astrology advice to be given in Hindi. | language hindi advice answer language bhasha hindi mein translation |
+
+**6. The LLM is unavailable.** Same question as request 4, with the server started on an
+invalid API key. Retrieval does not depend on the LLM, so the fallback reply still carries the
+relevant memory.
+
+```json
+{
+  "user_id": "user-123",
+  "session_id": "session-900",
+  "response": "I can't reach my guidance right now, so I can't give you a proper answer. Please try again in a moment.\n\nHere is what I have saved that relates to your message:\n- Has decided to switch jobs by March 2027.",
+  "context_used": ["language_preference", "career_goal"],
+  "memories_saved": [],
+  "memories_updated": [],
+  "fallback": true
 }
 ```
 
@@ -144,34 +194,36 @@ curl -s localhost:8000/chat -H 'content-type: application/json' -d '{
 
 ```
 POST /chat
-  1. load the last N turns of this session          short-term memory  (messages table)
-  2. select the memories relevant to this message   long-term memory   (memories table + FTS5)
-  3. concurrently
+  1. delete this user's expired memories
+  2. load the last N turns of this session          short-term memory  (messages table)
+  3. select the memories relevant to this message   long-term memory   (memories table + FTS5)
+  4. concurrently
        LLM reply        system prompt + selected memories + recent turns + message
-       LLM extraction   which durable facts does this message state?
-  4. upsert the extracted memories, append the turn, respond
+       LLM extraction   which durable facts does this message state or correct?
+  5. save new and corrected memories, append the turn, respond
 ```
 
 The reply and the extraction run concurrently, so writing memory adds no latency. Both finish
-before the response is returned, so the next request always sees what was just saved.
+before the response is returned, so the next request always sees what was just saved. Either
+call can fail without failing the request.
 
 ## Layout
 
 ```
 app/
-  main.py                 app factory, startup, error handler
+  main.py                 app factory and startup
   api.py                  POST /chat and per-request wiring
   chat_service.py         orchestrates one turn
   conversation.py         ConversationStore: message log per session
   memory/
     models.py             Memory, MemoryCandidate, categories
     extractor.py          LLM call that proposes memories
-    store.py              SQLite + FTS5 persistence and search
+    store.py              SQLite + FTS5 persistence, search, expiry
     retriever.py          decides which memories go into the prompt
   llm/
     base.py               LLMClient protocol, Message, LLMError
     anthropic_client.py   Claude implementation
-  prompts.py              system prompts and context rendering
+  prompts.py              system prompts, context rendering, fallback reply
   database.py             schema and connections
   config.py               settings
 tests/
@@ -200,9 +252,8 @@ One row per fact in `memories`:
 - `content`: one self-contained sentence, with relative dates made absolute ("next year"
   becomes "2027")
 - `keywords`: search terms and synonyms chosen when the memory is written
-
-A fact restated under the same key replaces the previous row, so there is one current value
-per key.
+- `importance`: 1 to 5, assigned by the extractor
+- `expires_on`: the last day a time-bound fact is useful, or null
 
 ### Long-term: deciding what to remember
 
@@ -219,18 +270,48 @@ Rule and keyword based, with no embeddings.
 1. **Preferences always apply.** Every `preference` memory is included, because how the user
    wants to be answered is relevant to every reply.
 2. **Keyword match.** The message is reduced to its content words and matched against `key`,
-   `category`, `content` and `keywords` with SQLite FTS5 (Porter stemming, BM25 ranking). The
-   top `MEMORY_TOP_K` matches are used. "career" finds `career_goal`; "professions" finds it
-   through the stored synonym "profession"; a cricket interest does not match a career question.
+   `category`, `content` and `keywords` with SQLite FTS5 (Porter stemming, BM25). "career"
+   finds `career_goal`; "professions" finds it through the stored synonym "profession"; a
+   cricket interest does not match a career question.
 3. **Bare follow-ups.** A message with no content words of its own reuses the terms of the
    previous question, so "Why do you say that?" stays grounded in the same facts.
-4. **"What do you know about me?"** returns the most recent memories.
+4. **"What do you know about me?"** returns the most important memories.
 
 A memory that matches none of these stays out of the prompt. `context_used` reports exactly
 what went in.
 
 Storing synonyms as keywords at write time is what lets a plain keyword index connect "job"
 to "career" without an embedding model.
+
+### Corrections
+
+The extractor is shown the stored memories that relate to the message. When the user corrects
+one, it returns the fact under the same key and the row is overwritten, which is reported in
+`memories_updated`. A fact that comes back unchanged is not written again. The unique
+`(user_id, key)` constraint is the backstop: a correction the extractor was not shown still
+replaces the old value if it lands on the same key.
+
+### Importance
+
+Keyword matches are ordered by `bm25 * (1 + importance / 5)`, so importance decides between
+memories that match about equally and a much stronger keyword match still wins. Only the top
+`MEMORY_TOP_K` are used. Preferences and the "what do you know about me" listing are ordered by
+importance, then recency.
+
+### Expiry
+
+Facts tied to a date ("I have an interview next Friday") are saved with `expires_on`. Each
+request first deletes the user's memories whose date has passed, so stale events never reach
+retrieval. Lasting facts have no expiry.
+
+### When the LLM is unavailable
+
+The SDK retries transient errors twice within `LLM_TIMEOUT_SECONDS`. After that:
+
+- If the reply fails, the request still returns `200` with `fallback: true` and a fixed reply
+  that lists the retrieved facts. The turn is not added to history, so a retry starts clean.
+- If extraction fails, the reply is returned as usual and nothing is saved for that message.
+- If only the reply fails, memories extracted from the message are still saved.
 
 ### Why it is built this way
 
@@ -241,9 +322,13 @@ to "career" without an embedding model.
 - **A collection of small facts instead of one profile document.** Individual facts are easier
   to add, replace and retrieve selectively. LangGraph documents this trade-off, and
   [Mem0](https://arxiv.org/abs/2504.19413) stores memory the same way.
-- **LLM extraction with recent turns as context** follows Mem0's extraction phase.
+- **LLM extraction that reconciles against existing memories** follows Mem0's extract and
+  update phases (add, update, or leave unchanged), done here in one call instead of two.
 - **Always-on preferences plus retrieved facts** matches how ChatGPT injects its saved
   memories on every message while everything else is selected.
+- **Importance in the ranking** comes from
+  [Generative Agents](https://arxiv.org/abs/2304.03442), which scores memories on relevance,
+  importance and recency.
 - **Writing on the request path.** LangGraph describes the choice between hot-path and
   background writing. Running extraction concurrently with the reply keeps the latency of
   background writing and the consistency of hot-path writing.
@@ -276,7 +361,11 @@ Environment variables, or a `.env` file in the project root.
 - a follow-up is sent with the earlier turns of its session
 - history is not shared across sessions
 - only the most recent turns are sent
-- a blank message is rejected, an LLM failure returns 503
+- a blank message is rejected
+- an LLM outage returns the fallback reply with the relevant memories
+- a fallback turn is not added to history
+- memories are still saved when the reply fails
+- an extraction failure does not fail the chat
 
 `tests/test_memory.py`
 - a memory saved in one session is recalled in a later one
@@ -286,14 +375,18 @@ Environment variables, or a `.env` file in the project root.
 - "what do you know about me" returns the saved memories
 - a message without durable facts saves nothing
 - memories are not shared between users
-- a restated fact replaces the stored one
 - retrieval matches word variants
+- a correction updates the stored memory and the extractor is shown the old value
+- an unchanged fact is not saved again
+- the more important memory wins when matches exceed the limit
+- an expired memory is dropped, and one is kept through its expiry date
 
 ## Limitations
 
-- A corrected fact replaces the old one only when the extractor reuses the same key.
-- Memories have no importance score, confidence or expiry.
-- An LLM failure fails the request.
+- A correction overwrites the old value. No history of previous values is kept.
+- Importance is the extractor's judgement and is not adjusted afterwards.
+- Turns older than the history window are dropped from the prompt, not summarised.
+- The fallback reply is in English whatever the user's language preference.
 - Keyword retrieval misses a paraphrase that shares no word with the stored keywords.
 - The stopword list is English. Messages in other languages rely on the stored keywords.
 - No authentication. `user_id` is trusted.

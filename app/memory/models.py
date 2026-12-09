@@ -1,8 +1,12 @@
 import re
 from dataclasses import dataclass
+from datetime import date
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, field_validator
+
+Importance = Literal[1, 2, 3, 4, 5]
 
 
 class MemoryCategory(StrEnum):
@@ -17,6 +21,8 @@ class MemoryCandidate(BaseModel):
     category: MemoryCategory
     content: str
     keywords: list[str]
+    importance: Importance
+    expires_on: date | None
 
     @field_validator("key")
     @classmethod
