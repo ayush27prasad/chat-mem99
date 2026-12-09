@@ -17,7 +17,7 @@ WebClientFactory = Callable[..., TestClient]
 def make_web_client(tmp_path: Path, llm: FakeLLM) -> Iterator[WebClientFactory]:
     with ExitStack() as stack:
 
-        def build(**limits: int) -> TestClient:
+        def build(**limits: int | str) -> TestClient:
             settings = Settings(
                 _env_file=None,
                 database_path=tmp_path / "chat.db",

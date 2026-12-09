@@ -401,6 +401,51 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--brand); 
 .pill.danger { color: var(--danger); }
 .pill.danger:hover { border-color: var(--danger); background: #fff; }
 
+.gate {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(243 234 223 / 0.88);
+  backdrop-filter: blur(10px);
+}
+.gate[hidden] { display: none; }
+.gate-card {
+  width: min(100%, 380px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 30px 28px;
+  border: 1px solid var(--line-soft);
+  border-radius: 24px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  animation: rise 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.gate-card h2 {
+  margin: 0;
+  font: 500 1.6rem/1.1 var(--display);
+  font-variation-settings: "SOFT" 100;
+  color: var(--heading);
+}
+.gate-card p { margin: 0; color: var(--text); font-size: 0.95rem; }
+.gate-card input {
+  height: 54px;
+  padding: 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fff;
+  font: 500 1.5rem/1 var(--body);
+  letter-spacing: 0.5em;
+  text-align: center;
+  color: var(--heading);
+}
+.gate-card input:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.gate-card .pill { justify-content: center; height: 46px; }
+.gate-card .gate-error { min-height: 1.3em; font-size: 0.86rem; color: var(--danger); }
+
 @media (max-width: 520px) {
   .brand .tag, .wide { display: none; }
   .narrow { display: inline; }
@@ -449,6 +494,17 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid var(--brand); 
 </header>
 
 <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+
+<div id="gate" class="gate" hidden>
+  <form id="gate-form" class="gate-card">
+    <h2>Enter access code</h2>
+    <p>This demo is open by invitation. Enter the 5-digit code you were given.</p>
+    <label class="sr-only" for="gate-code">Access code</label>
+    <input id="gate-code" type="text" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="off" required>
+    <p id="gate-error" class="gate-error" role="alert"></p>
+    <button type="submit" class="pill solid">Continue</button>
+  </form>
+</div>
 
 <main class="layout">
   <section class="chat" aria-label="Conversation">
@@ -505,6 +561,7 @@ const KEYS = {
   session: "memoryChat.sessionId",
   transcript: "memoryChat.transcript",
   panel: "memoryChat.memoryOpen",
+  access: "memoryChat.accessCode",
 };
 const MAX_STORED_MESSAGES = 60;
 const MAX_TOASTS = 4;
@@ -536,6 +593,7 @@ const state = {
   userId: storage.read(KEYS.user, null) ?? newId(),
   sessionId: storage.read(KEYS.session, null) ?? newId(),
   transcript: storage.read(KEYS.transcript, []),
+  accessCode: storage.read(KEYS.access, null),
   busy: false,
   knownMemories: null,
   summaryStamp: undefined,
@@ -557,6 +615,10 @@ const el = {
   empty: document.getElementById("memory-empty"),
   summary: document.getElementById("summary"),
   summaryText: document.getElementById("summary-text"),
+  gate: document.getElementById("gate"),
+  gateForm: document.getElementById("gate-form"),
+  gateCode: document.getElementById("gate-code"),
+  gateError: document.getElementById("gate-error"),
 };
 
 function persist() {
@@ -570,6 +632,32 @@ function node(tag, className, text) {
   if (className) element.className = className;
   if (text !== undefined) element.textContent = text;
   return element;
+}
+
+function showGate(message = "") {
+  el.gate.hidden = false;
+  el.gateError.textContent = message;
+  el.gateCode.focus();
+}
+
+async function api(url, options = {}) {
+  const headers = { ...options.headers };
+  if (state.accessCode) headers["x-access-code"] = state.accessCode;
+  const response = await fetch(url, { ...options, headers });
+  if (response.status === 401) showGate();
+  return response;
+}
+
+async function enter(code) {
+  const response = await fetch("/access", { headers: code ? { "x-access-code": code } : {} });
+  if (response.status === 401) return showGate(code ? "That code is not right." : "");
+  if (response.status === 429) return showGate("Too many wrong codes. Wait a minute and try again.");
+  state.accessCode = code;
+  storage.write(KEYS.access, code);
+  el.gate.hidden = true;
+  loadMemories();
+  loadSummary();
+  el.message.focus();
 }
 
 function setPanel(open) {
@@ -693,6 +781,7 @@ function describeError(response, body) {
     const wait = seconds ? ` Try again in ${seconds} seconds.` : "";
     return `${body.detail ?? "Too many messages."}${wait}`;
   }
+  if (response.status === 401) return "Enter the access code to continue.";
   if (response.status === 422) return "Messages must be between 1 and 4000 characters.";
   return `Something went wrong on the server (HTTP ${response.status}). Please try again.`;
 }
@@ -703,7 +792,7 @@ async function send(text) {
   persist();
   setBusy(true);
   try {
-    const response = await fetch("/chat", {
+    const response = await api("/chat", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ user_id: state.userId, session_id: state.sessionId, message: text }),
@@ -762,7 +851,7 @@ function renderMemories(memories) {
 async function loadMemories() {
   const userId = state.userId;
   try {
-    const response = await fetch(`/users/${encodeURIComponent(userId)}/memories`);
+    const response = await api(`/users/${encodeURIComponent(userId)}/memories`);
     if (!response.ok) return null;
     const { memories } = await response.json();
     if (userId !== state.userId) return null;
@@ -784,7 +873,7 @@ async function loadSummary() {
   const sessionId = state.sessionId;
   const user = encodeURIComponent(state.userId);
   try {
-    const response = await fetch(`/users/${user}/sessions/${encodeURIComponent(sessionId)}/summary`);
+    const response = await api(`/users/${user}/sessions/${encodeURIComponent(sessionId)}/summary`);
     if (!response.ok) return false;
     const { summary, updated_at: stamp } = await response.json();
     if (sessionId !== state.sessionId) return false;
@@ -837,6 +926,11 @@ document.getElementById("new-conversation").addEventListener("click", () => {
   startConversation("New conversation. Earlier messages are no longer sent, only what is saved in memory.");
 });
 
+el.gateForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  enter(el.gateCode.value.trim()).catch(() => showGate("Could not reach the server. Try again."));
+});
+
 el.toggle.addEventListener("click", () => setPanel(!document.body.classList.contains("memory-open")));
 el.tab.addEventListener("click", () => setPanel(true));
 document.getElementById("hide-memory").addEventListener("click", () => setPanel(false));
@@ -844,7 +938,7 @@ document.getElementById("hide-memory").addEventListener("click", () => setPanel(
 document.getElementById("delete-memory").addEventListener("click", async () => {
   if (!confirm("Delete everything saved for this browser? This removes your memories and conversations and cannot be undone.")) return;
   try {
-    const response = await fetch(`/users/${encodeURIComponent(state.userId)}`, { method: "DELETE" });
+    const response = await api(`/users/${encodeURIComponent(state.userId)}`, { method: "DELETE" });
     if (!response.ok) throw new Error(String(response.status));
     startConversation("Your memory and conversations were deleted.");
     renderMemories([]);
@@ -864,8 +958,7 @@ document.getElementById("new-user").addEventListener("click", () => {
 persist();
 setPanel(storage.read(KEYS.panel, null) ?? window.matchMedia("(min-width: 960px)").matches);
 renderThread();
-loadMemories();
-loadSummary();
+enter(state.accessCode).catch(() => showGate("Could not reach the server. Try again."));
 </script>
 </body>
 </html>

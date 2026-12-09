@@ -409,6 +409,10 @@ After that:
   message is sent without the earlier turns and only long-term memory carries over.
 - **What each reply used.** Under every reply the page shows `context_used`, `memories_saved`,
   `memories_updated` and whether the reply was a fallback.
+- **Access code.** When `ACCESS_CODE` is set to five digits, the page asks for it once and
+  keeps it in local storage. Every endpoint except the page itself and `/health` then needs it
+  in the `X-Access-Code` header, and an address that sends too many wrong codes is blocked for
+  a minute. It keeps a shared demo to invited people and is not authentication.
 - **Memory events.** When a reply saves or corrects a memory, a toast names the key and the
   sentence that was stored. Another toast appears when older turns are folded into the
   conversation summary.
@@ -421,6 +425,7 @@ After that:
 | Endpoint | Purpose |
 |---|---|
 | `GET /users/{user_id}/memories` | The user's saved memories, most important first, without expired ones |
+| `GET /access` | `204` when the request carries the access code, or none is set |
 | `GET /users/{user_id}/sessions/{session_id}/summary` | The running summary of one conversation, or null before there is one |
 | `DELETE /users/{user_id}` | Deletes the user's memories, conversation history and summaries. Returns `204` |
 | `GET /health` | Liveness check used by the deploy healthcheck |
@@ -484,6 +489,8 @@ Environment variables, or a `.env` file in the project root.
 | `IP_REQUESTS_PER_MINUTE` | `60` | Chat requests per client IP |
 | `USER_REQUESTS_PER_MINUTE` | `12` | Chat requests per `user_id` |
 | `DAILY_REQUEST_CAP` | `2000` | Chat requests per day for the whole service |
+| `ACCESS_CODE` | none | Five-digit code required by the page and API; unset leaves them open |
+| `ACCESS_ATTEMPTS_PER_MINUTE` | `10` | Wrong access codes allowed per client IP |
 
 ## Tests
 
@@ -531,6 +538,8 @@ Environment variables, or a `.env` file in the project root.
 - a user's memories are listed, per user, without expired ones
 - a conversation's summary is returned once older turns are folded in
 - delete removes memories, history and summaries, and only that user's
+- with an access code set, everything but the page and the health check needs it, and
+  repeated wrong codes are blocked
 - each of the three limits blocks with 429, and a blocked request never reaches the LLM
 - an invalid body does not use up the allowance, and only chat is limited
 - a window frees up as time passes

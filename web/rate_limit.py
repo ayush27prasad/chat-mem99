@@ -92,7 +92,7 @@ class ChatRateLimitMiddleware(BaseHTTPMiddleware):
             user_id = _user_id(await request.body())
             if user_id:
                 try:
-                    self._limiter.admit(ip=self._client_ip(request), user_id=user_id)
+                    self._limiter.admit(ip=client_ip(request, self._ip_header), user_id=user_id)
                 except RateLimitExceeded as exc:
                     return JSONResponse(
                         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -101,11 +101,12 @@ class ChatRateLimitMiddleware(BaseHTTPMiddleware):
                     )
         return await call_next(request)
 
-    def _client_ip(self, request: Request) -> str:
-        forwarded = request.headers.get(self._ip_header, "").strip()
-        if forwarded:
-            return forwarded
-        return request.client.host if request.client else "unknown"
+
+def client_ip(request: Request, header: str) -> str:
+    forwarded = request.headers.get(header, "").strip()
+    if forwarded:
+        return forwarded
+    return request.client.host if request.client else "unknown"
 
 
 def _user_id(body: bytes) -> str | None:

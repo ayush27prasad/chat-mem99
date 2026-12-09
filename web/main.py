@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from app.config import Settings
 from app.llm.base import LLMClient
 from app.main import create_app as create_chat_app
+from web.access import AccessCodeMiddleware
 from web.rate_limit import ChatRateLimiter, ChatRateLimitMiddleware
 from web.routes import router
 from web.settings import WebSettings
@@ -24,6 +25,13 @@ def create_app(
         ),
         ip_header=web_settings.client_ip_header,
     )
+    if web_settings.access_code:
+        app.add_middleware(
+            AccessCodeMiddleware,
+            code=web_settings.access_code,
+            attempts_per_minute=web_settings.access_attempts_per_minute,
+            ip_header=web_settings.client_ip_header,
+        )
     app.include_router(router)
     return app
 

@@ -41,6 +41,11 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@router.get("/access", status_code=status.HTTP_204_NO_CONTENT, include_in_schema=False)
+async def access() -> None:
+    return None
+
+
 @router.get("/users/{user_id}/memories")
 async def list_memories(user_id: UserId, user_data: UserData) -> MemoryList:
     memories = await user_data.memories(user_id, today=date.today())
