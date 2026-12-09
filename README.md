@@ -271,8 +271,8 @@ summary of the session's older turns, followed by the turns after it word for wo
 
 The summary call runs alongside the reply. That reply still sees the turns in full, and the
 summary is in place for the next request. Working in batches costs one extra call every four
-turns instead of one per message. The prompt holds between 6 and 10 turns plus a short
-summary however long the session runs. A new session starts with no history and no summary.
+turns instead of one per message. The prompt holds at most 10 turns plus a short summary
+however long the session runs. A new session starts with no history and no summary.
 
 ### Long-term: what is stored
 

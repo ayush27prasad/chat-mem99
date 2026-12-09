@@ -760,10 +760,12 @@ function renderMemories(memories) {
 }
 
 async function loadMemories() {
+  const userId = state.userId;
   try {
-    const response = await fetch(`/users/${encodeURIComponent(state.userId)}/memories`);
+    const response = await fetch(`/users/${encodeURIComponent(userId)}/memories`);
     if (!response.ok) return null;
     const { memories } = await response.json();
+    if (userId !== state.userId) return null;
     renderMemories(memories);
     return memories;
   } catch {
@@ -779,12 +781,13 @@ function renderSummary(text, { fresh = false } = {}) {
 }
 
 async function loadSummary() {
+  const sessionId = state.sessionId;
   const user = encodeURIComponent(state.userId);
-  const session = encodeURIComponent(state.sessionId);
   try {
-    const response = await fetch(`/users/${user}/sessions/${session}/summary`);
+    const response = await fetch(`/users/${user}/sessions/${encodeURIComponent(sessionId)}/summary`);
     if (!response.ok) return false;
     const { summary, updated_at: stamp } = await response.json();
+    if (sessionId !== state.sessionId) return false;
     const changed = state.summaryStamp !== undefined && Boolean(summary) && stamp !== state.summaryStamp;
     state.summaryStamp = stamp;
     renderSummary(summary, { fresh: changed });
