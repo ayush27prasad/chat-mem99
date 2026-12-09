@@ -42,4 +42,5 @@ class UserDataStore:
     async def delete(self, user_id: str) -> None:
         await self._db.execute("DELETE FROM memories WHERE user_id = ?", (user_id,))
         await self._db.execute("DELETE FROM messages WHERE user_id = ?", (user_id,))
+        await self._db.execute("DELETE FROM session_summaries WHERE user_id = ?", (user_id,))
         await self._db.commit()

@@ -16,4 +16,5 @@ class Settings(BaseSettings):
 
     database_path: Path = Path("chat.db")
     history_turns: int = Field(default=6, ge=1)
+    summary_batch_turns: int = Field(default=4, ge=1)
     memory_top_k: int = Field(default=5, ge=1)

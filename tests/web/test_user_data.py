@@ -67,6 +67,17 @@ def test_delete_removes_memories_and_history(web_client: TestClient, llm: FakeLL
     ]
 
 
+def test_delete_removes_the_conversation_summary(web_client: TestClient, llm: FakeLLM) -> None:
+    for number in range(1, 6):
+        send(web_client, f"question {number}")
+
+    web_client.delete("/users/user-1")
+    send(web_client, "question 6")
+
+    assert llm.summary_prompts != []
+    assert "</conversation_summary>" not in llm.last_call.system
+
+
 def test_delete_leaves_other_users_alone(web_client: TestClient, llm: FakeLLM) -> None:
     llm.queue_extraction(CAREER_GOAL)
     send(web_client, "I'm planning to switch jobs next year.", user="user-1")

@@ -71,7 +71,7 @@ def make_client(tmp_path: Path, llm: FakeLLM) -> Iterator[ClientFactory]:
             settings = Settings(
                 _env_file=None,
                 database_path=tmp_path / "chat.db",
-                **{"history_turns": 2, **overrides},
+                **{"history_turns": 2, "summary_batch_turns": 2, **overrides},
             )
             return stack.enter_context(TestClient(create_app(settings, llm)))
 

@@ -22,7 +22,11 @@ what you remember. Only an explicit request in the current message overrides the
 <user_memory> holds facts the user shared in earlier \
 conversations that relate to the current message. Use them when they bear on the question. When \
 the user asks what you remember about them, answer only from these two blocks, and if nothing \
-relevant is listed, say you have nothing saved on that yet instead of guessing."""
+relevant is listed, say you have nothing saved on that yet instead of guessing.
+
+Once this conversation has run long, a <conversation_summary> block follows as well. It stands \
+in for the earlier turns of this conversation, which are no longer shown. Treat what it says as \
+having been said here, and answer follow-ups about those turns from it."""
 
 EXTRACTION_SYSTEM_PROMPT = """\
 You maintain the long-term memory of MyNaksh, an astrology assistant. Read the latest user \
@@ -61,35 +65,66 @@ details.
 - expires_on: for a fact tied to a date or period, such as an interview next week or a plan for \
 a given year, the last day it is still useful. Null for lasting facts."""
 
+SUMMARY_SYSTEM_PROMPT = """\
+You keep the running summary of one conversation between a user and MyNaksh, an astrology \
+assistant. The summary takes the place of the conversation's older turns, so the assistant \
+relies on it to answer follow-up questions about anything said in them.
+
+You receive the current summary, which may be empty, and the turns that are about to be \
+dropped. Rewrite the summary so that it covers both.
+
+- Record what a later question could depend on: what the user asked and said about themselves, \
+the substance of what the assistant advised, and names, numbers and dates exactly as given. \
+When the assistant listed options or steps, keep every item, in its order, in a few words each.
+- Leave out greetings, caveats, offers of further help and anything that was only repeated.
+- Carry over the points of the current summary unless the new turns correct them. When the \
+user corrects something, keep only the corrected version.
+- Write plain sentences in the third person ("The user...", "The assistant..."), in English \
+whatever language the conversation is in.
+- The whole summary stays under 200 words however long the conversation gets. Condense the \
+existing points to make room for new ones, and give up the oldest and least consequential \
+detail first.
+
+Reply with the text of the summary alone, with no tags, headings or preamble."""
+
 FALLBACK_REPLY = (
     "I can't reach my guidance right now, so I can't give you a proper answer. "
     "Please try again in a moment."
 )
 
 
-def build_chat_system(memories: Sequence[Memory], *, today: date) -> str:
+def build_chat_system(memories: Sequence[Memory], *, today: date, summary: str | None) -> str:
     preferences = [m for m in memories if m.category is MemoryCategory.PREFERENCE]
     facts = [m for m in memories if m.category is not MemoryCategory.PREFERENCE]
-    return "\n\n".join(
-        [
-            CHAT_SYSTEM_PROMPT,
-            f"Today's date: {today.isoformat()}",
-            _block("reply_preferences", preferences, empty="None saved."),
-            _block("user_memory", facts, empty="No saved facts are relevant to this message."),
-        ]
-    )
+    sections = [
+        CHAT_SYSTEM_PROMPT,
+        f"Today's date: {today.isoformat()}",
+        _block("reply_preferences", preferences, empty="None saved."),
+        _block("user_memory", facts, empty="No saved facts are relevant to this message."),
+    ]
+    if summary:
+        sections.append(f"<conversation_summary>\n{summary}\n</conversation_summary>")
+    return "\n\n".join(sections)
 
 
 def build_extraction_input(
     message: str, *, context: Sequence[Message], stored: Sequence[Memory], today: date
 ) -> str:
-    earlier = "\n".join(f"{turn.role}: {turn.content}" for turn in context) or "(none)"
     return "\n\n".join(
         [
             f"Today's date: {today.isoformat()}",
             _block("stored_memories", stored, empty="(none)"),
-            f"<earlier_conversation>\n{earlier}\n</earlier_conversation>",
+            f"<earlier_conversation>\n{_transcript(context) or '(none)'}\n</earlier_conversation>",
             f"<latest_user_message>\n{message}\n</latest_user_message>",
+        ]
+    )
+
+
+def build_summary_input(summary: str | None, turns: Sequence[Message]) -> str:
+    return "\n\n".join(
+        [
+            f"<current_summary>\n{summary or '(none)'}\n</current_summary>",
+            f"<turns_to_add>\n{_transcript(turns)}\n</turns_to_add>",
         ]
     )
 
@@ -100,6 +135,10 @@ def build_fallback_reply(memories: Sequence[Memory]) -> str:
         return FALLBACK_REPLY
     notes = "\n".join(f"- {memory.content}" for memory in facts)
     return f"{FALLBACK_REPLY}\n\nHere is what I have saved that relates to your message:\n{notes}"
+
+
+def _transcript(messages: Sequence[Message]) -> str:
+    return "\n".join(f"{message.role}: {message.content}" for message in messages)
 
 
 def _block(tag: str, memories: Sequence[Memory], *, empty: str) -> str:

@@ -204,17 +204,18 @@ relevant memory.
 ```
 POST /chat
   1. delete this user's expired memories
-  2. load the last N turns of this session          short-term memory  (messages table)
-  3. select the memories relevant to this message   long-term memory   (memories table + FTS5)
+  2. load the session: its summary and the turns after it   short-term memory
+  3. select the memories relevant to this message           long-term memory
   4. concurrently
-       LLM reply        system prompt + selected memories + recent turns + message
+       LLM reply        system prompt + selected memories + summary + recent turns + message
        LLM extraction   which durable facts does this message state or correct?
-  5. save new and corrected memories, append the turn, respond
+       LLM summary      only when enough older turns have built up: fold them into the summary
+  5. save new and corrected memories and the summary, append the turn, respond
 ```
 
-The reply and the extraction run concurrently, so writing memory adds no latency. Both finish
-before the response is returned, so the next request always sees what was just saved. Either
-call can fail without failing the request.
+The calls run concurrently, so writing memory and summarising add no latency. All of them
+finish before the response is returned, so the next request always sees what was just saved.
+Any of them can fail without failing the request.
 
 ## Layout
 
@@ -223,7 +224,8 @@ app/
   main.py                 app factory and startup
   api.py                  POST /chat and per-request wiring
   chat_service.py         orchestrates one turn
-  conversation.py         ConversationStore: message log per session
+  conversation.py         ConversationStore: message log and running summary per session
+  summariser.py           LLM call that folds older turns into the summary
   memory/
     models.py             Memory, MemoryCandidate, categories
     extractor.py          LLM call that proposes memories
@@ -255,10 +257,22 @@ drop-in replacement.
 
 ### Short-term: conversation history
 
-Every turn is appended to `messages` under `(user_id, session_id)`. A request loads only the
-last `HISTORY_TURNS` turns (default 6) and sends them as prior messages. Follow-ups such as
-"Why do you say that?" resolve against them, and the prompt stays bounded however long the
-session runs. A new session starts with no history.
+Every turn is appended to `messages` under `(user_id, session_id)`. The LLM is sent a running
+summary of the session's older turns, followed by the turns after it word for word.
+
+- The last `HISTORY_TURNS` turns (default 6) are always sent as they were written, so
+  follow-ups such as "Why do you say that?" resolve against them.
+- Once `SUMMARY_BATCH_TURNS` turns (default 4) have built up beyond that window, one LLM call
+  folds them into the session's row in `session_summaries`, which also records the last
+  message the summary covers. The call is given the previous summary and the turns being
+  dropped, so the summary is extended, not rebuilt.
+- The summary goes into the system prompt. A question about something said twenty turns
+  ago, including what the assistant itself advised, is answered from it.
+
+The summary call runs alongside the reply. That reply still sees the turns in full, and the
+summary is in place for the next request. Working in batches costs one extra call every four
+turns instead of one per message. The prompt holds between 6 and 10 turns plus a short
+summary however long the session runs. A new session starts with no history and no summary.
 
 ### Long-term: what is stored
 
@@ -328,6 +342,8 @@ The SDK retries transient errors twice within `LLM_TIMEOUT_SECONDS`. After that:
 - If the reply fails, the request still returns `200` with `fallback: true` and a fixed reply
   that lists the retrieved facts. The turn is not added to history, so a retry starts clean.
 - If extraction fails, the reply is returned as usual and nothing is saved for that message.
+- If the summary fails, the reply is returned as usual and the next message tries again. Until
+  it succeeds the prompt is still capped at `HISTORY_TURNS + SUMMARY_BATCH_TURNS` turns.
 - If only the reply fails, memories extracted from the message are still saved.
 
 ### Why it is built this way
@@ -336,6 +352,18 @@ The SDK retries transient errors twice within `LLM_TIMEOUT_SECONDS`. After that:
   [LangGraph](https://docs.langchain.com/oss/python/concepts/memory) calls it thread-scoped
   versus cross-thread memory, and ChatGPT pairs a session window with saved memories
   ([unofficial analysis](https://llmrefs.com/blog/reverse-engineering-chatgpt-memory)).
+- **A running summary plus the latest turns word for word** is the standard way to keep a long
+  conversation inside a bounded prompt. LangChain's
+  [summarisation middleware](https://docs.langchain.com/oss/python/langchain/short-term-memory)
+  works the same way: summarise once a threshold is passed, keep the latest messages as they
+  are, and extend the previous summary. The threshold here counts turns instead of tokens,
+  which is enough because a message is capped at 4,000 characters.
+- **No orchestration framework.** A request is a fixed sequence with at most three concurrent
+  LLM calls and no tool loop or branching, so the control flow is one function in
+  `chat_service.py`. The parts a framework would supply are each small here: the provider seam
+  is the two-method `LLMClient` protocol, structured output comes from the provider SDK,
+  trimming and summarising live in `conversation.py` and `summariser.py`, and persistence is
+  SQLite.
 - **A collection of small facts instead of one profile document.** Individual facts are easier
   to add, replace and retrieve selectively. LangGraph documents this trade-off, and
   [Mem0](https://arxiv.org/abs/2504.19413) stores memory the same way.
@@ -430,12 +458,13 @@ Environment variables, or a `.env` file in the project root.
 | Variable | Default | Purpose |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | none | Claude API key |
-| `LLM_MODEL` | `claude-haiku-5-5` | Model for replies and extraction |
+| `LLM_MODEL` | `claude-haiku-5-5` | Model for replies, extraction and summaries |
 | `LLM_EFFORT` | `low` | Claude effort level |
 | `LLM_MAX_TOKENS` | `4096` | Output cap per LLM call |
 | `LLM_TIMEOUT_SECONDS` | `30` | Request timeout |
 | `DATABASE_PATH` | `chat.db` | SQLite file |
-| `HISTORY_TURNS` | `6` | Recent turns sent to the LLM |
+| `HISTORY_TURNS` | `6` | Latest turns always sent word for word |
+| `SUMMARY_BATCH_TURNS` | `4` | Older turns that build up before they are folded into the summary |
 | `MEMORY_TOP_K` | `5` | Keyword-matched memories per reply |
 | `CLIENT_IP_HEADER` | `x-real-ip` | Header carrying the client IP behind a proxy |
 | `IP_REQUESTS_PER_MINUTE` | `60` | Chat requests per client IP |
@@ -448,7 +477,10 @@ Environment variables, or a `.env` file in the project root.
 - a message gets a reply in the documented response shape
 - a follow-up is sent with the earlier turns of its session
 - history is not shared across sessions
-- only the most recent turns are sent
+- a short conversation is sent in full, without a summary
+- older turns are replaced by a summary, which is extended as the conversation goes on
+- a summary is not shared across sessions
+- a failed summary does not fail the chat and is retried on the next message
 - a blank message is rejected
 - an LLM outage returns the fallback reply with the relevant memories
 - a fallback turn is not added to history
@@ -472,7 +504,7 @@ Environment variables, or a `.env` file in the project root.
 `tests/web/`
 - the chat page and health check are served
 - a user's memories are listed, per user, without expired ones
-- delete removes memories and history, and only that user's
+- delete removes memories, history and summaries, and only that user's
 - each of the three limits blocks with 429, and a blocked request never reaches the LLM
 - an invalid body does not use up the allowance, and only chat is limited
 - a window frees up as time passes
@@ -481,7 +513,8 @@ Environment variables, or a `.env` file in the project root.
 
 - A correction overwrites the old value. No history of previous values is kept.
 - Importance is the extractor's judgement and is not adjusted afterwards.
-- Turns older than the history window are dropped from the prompt, not summarised.
+- The session summary is lossy, and its length is set by its prompt, not enforced in code. The
+  full log stays in `messages`.
 - The fallback reply is in English whatever the user's language preference.
 - Keyword retrieval misses a paraphrase that shares no word with the stored keywords.
 - The stopword list is English. Messages in other languages rely on the stored keywords.

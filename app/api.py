@@ -11,6 +11,7 @@ from app.memory.extractor import MemoryExtractor
 from app.memory.retriever import MemoryRetriever
 from app.memory.store import MemoryStore
 from app.schemas import ChatRequest, ChatResponse
+from app.summariser import ConversationSummariser
 
 router = APIRouter()
 
@@ -26,7 +27,9 @@ async def get_chat_service(request: Request) -> AsyncIterator[ChatService]:
             memories=memories,
             retriever=MemoryRetriever(memories, top_k=settings.memory_top_k),
             extractor=MemoryExtractor(llm),
+            summariser=ConversationSummariser(llm),
             history_turns=settings.history_turns,
+            summary_batch_turns=settings.summary_batch_turns,
         )
 
 

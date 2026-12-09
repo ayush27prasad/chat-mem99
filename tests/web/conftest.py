@@ -18,7 +18,12 @@ def make_web_client(tmp_path: Path, llm: FakeLLM) -> Iterator[WebClientFactory]:
     with ExitStack() as stack:
 
         def build(**limits: int) -> TestClient:
-            settings = Settings(_env_file=None, database_path=tmp_path / "chat.db")
+            settings = Settings(
+                _env_file=None,
+                database_path=tmp_path / "chat.db",
+                history_turns=2,
+                summary_batch_turns=2,
+            )
             web_settings = WebSettings(_env_file=None, **limits)
             return stack.enter_context(TestClient(create_app(settings, llm, web_settings)))
 
