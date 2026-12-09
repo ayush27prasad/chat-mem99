@@ -15,6 +15,15 @@ uv run uvicorn app.main:app --reload
 
 Interactive docs are served at http://localhost:8000/docs.
 
+To run the API together with the chat page described under
+[Web UI and deployment](#web-ui-and-deployment):
+
+```bash
+uv run uvicorn web.main:app --reload
+```
+
+The page is then at http://localhost:8000/.
+
 ```bash
 uv run pytest
 ```
@@ -226,8 +235,16 @@ app/
   prompts.py              system prompts, context rendering, fallback reply
   database.py             schema and connections
   config.py               settings
+web/
+  main.py                 the app above plus the page, the extra endpoints and rate limits
+  routes.py               chat page, memory list and delete, health
+  rate_limit.py           request limits for POST /chat
+  user_data.py            queries behind the list and delete endpoints
+  settings.py             rate-limit settings
+  static/index.html       the chat page
 tests/
   fakes.py                FakeLLM that records what it was sent
+  web/                    tests for the web package
 ```
 
 `LLMClient` is a two-method protocol (`generate`, `generate_structured`). Nothing outside
@@ -339,6 +356,73 @@ The SDK retries transient errors twice within `LLM_TIMEOUT_SECONDS`. After that:
   [context engineering](https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents):
   the smallest set of high-signal tokens.
 
+## Web UI and deployment
+
+`web/` wraps the chat service with a browser front end and what a public deployment needs.
+`web.main:app` is the same application as `app.main:app` with these additions.
+
+### Chat page
+
+`GET /` serves a single HTML file with no build step. It calls the API on the same origin.
+
+- **Identity without login.** On first visit the page generates a random UUID, keeps it in the
+  browser's local storage and sends it as `user_id`. A refresh keeps the same user. Another
+  browser, or a private window, is a different user.
+- **Sessions.** `session_id` is a second random id. "New conversation" replaces it, so the next
+  message is sent without the earlier turns and only long-term memory carries over.
+- **What each reply used.** Under every reply the page shows `context_used`, `memories_saved`,
+  `memories_updated` and whether the reply was a fallback.
+- **My memory.** Lists everything saved for this browser's id, with "Delete my memory" and
+  "Start as a new user", which generates a new id.
+
+### Extra endpoints
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /users/{user_id}/memories` | The user's saved memories, most important first, without expired ones |
+| `DELETE /users/{user_id}` | Deletes the user's memories and conversation history. Returns `204` |
+| `GET /health` | Liveness check used by the deploy healthcheck |
+
+A `user_id` is the only credential. The page's ids are random UUIDs, so they cannot be guessed,
+but anyone who knows an id can read and delete that user's data.
+
+### Rate limits
+
+`POST /chat` is the only endpoint that costs money, so it is the only one limited. A request
+over a limit gets `429` with a `Retry-After` header and never reaches the LLM.
+
+| Limit | Default | Key |
+|---|---|---|
+| Per client IP | 60 per minute | `X-Real-IP`, or the socket address when the header is absent |
+| Per user | 12 per minute | `user_id` |
+| Whole service | 2000 per day | none |
+
+The IP is used only for limiting and never as identity, because an office or a mobile carrier
+puts many people behind one address. That is also why the per-IP limit is the generous one.
+Railway's proxy sets `X-Real-IP` to the client address. Counters are kept in memory, which fits
+a single instance and resets on restart.
+
+### Deploy on Railway
+
+The repo has a `Dockerfile` and a `railway.json` that selects it and sets the healthcheck.
+
+1. Create a service from this repo.
+2. Add a volume mounted at `/data`. SQLite lives there, so memory survives restarts and
+   redeploys. The image sets `DATABASE_PATH=/data/chat.db`.
+3. Set the service variable `ANTHROPIC_API_KEY`.
+4. Under Networking, add a public domain. For a custom domain, create the CNAME and TXT records
+   Railway shows.
+
+The container listens on `$PORT`, which Railway injects. A volume allows one instance only,
+which is also what the in-memory rate limits assume.
+
+To try the image locally:
+
+```bash
+docker build -t memory-chat .
+docker run --rm --env-file .env -p 8000:8000 -v memory-chat-data:/data memory-chat
+```
+
 ## Configuration
 
 Environment variables, or a `.env` file in the project root.
@@ -353,6 +437,10 @@ Environment variables, or a `.env` file in the project root.
 | `DATABASE_PATH` | `chat.db` | SQLite file |
 | `HISTORY_TURNS` | `6` | Recent turns sent to the LLM |
 | `MEMORY_TOP_K` | `5` | Keyword-matched memories per reply |
+| `CLIENT_IP_HEADER` | `x-real-ip` | Header carrying the client IP behind a proxy |
+| `IP_REQUESTS_PER_MINUTE` | `60` | Chat requests per client IP |
+| `USER_REQUESTS_PER_MINUTE` | `12` | Chat requests per `user_id` |
+| `DAILY_REQUEST_CAP` | `2000` | Chat requests per day for the whole service |
 
 ## Tests
 
@@ -381,6 +469,14 @@ Environment variables, or a `.env` file in the project root.
 - the more important memory wins when matches exceed the limit
 - an expired memory is dropped, and one is kept through its expiry date
 
+`tests/web/`
+- the chat page and health check are served
+- a user's memories are listed, per user, without expired ones
+- delete removes memories and history, and only that user's
+- each of the three limits blocks with 429, and a blocked request never reaches the LLM
+- an invalid body does not use up the allowance, and only chat is limited
+- a window frees up as time passes
+
 ## Limitations
 
 - A correction overwrites the old value. No history of previous values is kept.
@@ -389,4 +485,5 @@ Environment variables, or a `.env` file in the project root.
 - The fallback reply is in English whatever the user's language preference.
 - Keyword retrieval misses a paraphrase that shares no word with the stored keywords.
 - The stopword list is English. Messages in other languages rely on the stored keywords.
-- No authentication. `user_id` is trusted.
+- No authentication. `user_id` is trusted, and knowing one is enough to read or delete its data.
+- Rate-limit counters are in memory, so they are per process and reset on restart.
