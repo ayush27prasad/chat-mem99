@@ -1,7 +1,12 @@
+from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
 
+from app.config import Settings
 from app.llm.base import LLMError, Message
-from tests.conftest import CAREER_GOAL, LANGUAGE_PREFERENCE, Chat
+from app.main import create_app
+from tests.conftest import CAREER_GOAL, LANGUAGE_PREFERENCE, Chat, send
 from tests.fakes import FakeLLM
 
 
@@ -137,6 +142,20 @@ def test_llm_outage_returns_a_fallback_reply_with_the_relevant_memories(
     assert body["context_used"] == ["language_preference", "career_goal"]
     assert "Plans to switch jobs in 2027." in body["response"]
     assert "Hindi" not in body["response"]
+
+
+def test_missing_api_key_returns_the_fallback_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    settings = Settings(_env_file=None, database_path=tmp_path / "chat.db")
+
+    with TestClient(create_app(settings)) as client:
+        body = send(client, "What should I focus on for my career?")
+
+    assert body["fallback"] is True
+    assert body["memories_saved"] == []
 
 
 def test_fallback_turn_is_not_added_to_history(chat: Chat, llm: FakeLLM) -> None:

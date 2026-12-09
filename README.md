@@ -347,6 +347,7 @@ The SDK retries transient errors twice within `LLM_TIMEOUT_SECONDS`. After that:
 - If the summary fails, the reply is returned as usual and the next message tries again. Until
   it succeeds the prompt is still capped at `HISTORY_TURNS + SUMMARY_BATCH_TURNS` turns.
 - If only the reply fails, memories extracted from the message are still saved.
+- A missing or rejected API key is handled the same way. The server log names the cause.
 
 ### Why it is built this way
 
@@ -490,6 +491,7 @@ Environment variables, or a `.env` file in the project root.
 - a failed summary does not fail the chat and is retried on the next message
 - a blank message is rejected
 - an LLM outage returns the fallback reply with the relevant memories
+- a missing API key returns the fallback reply
 - a fallback turn is not added to history
 - memories are still saved when the reply fails
 - an extraction failure does not fail the chat

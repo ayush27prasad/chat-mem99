@@ -85,3 +85,5 @@ def _provider_errors() -> Iterator[None]:
         raise LLMError(f"Anthropic API returned HTTP {exc.status_code}") from exc
     except ValidationError as exc:
         raise LLMError("model output did not match the expected schema") from exc
+    except (anthropic.AnthropicError, TypeError) as exc:
+        raise LLMError(f"request to the Anthropic API could not be made: {exc}") from exc
